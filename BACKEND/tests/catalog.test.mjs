@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {prepareCatalog,queryCatalog} from '../catalog.mjs';
+const catalog=JSON.parse(readFileSync(new URL('../data/catalog.json',import.meta.url),'utf8'));
+const index=prepareCatalog(catalog),query=x=>queryCatalog(index,new URLSearchParams(x));
+test('700 catalog entries and stable pagination',()=>{assert.equal(catalog.length,700);assert.equal(query('').items.length,24);assert.equal(query('page=2').items.length,24);assert.equal(new Set([...query('').items,...query('page=2').items].map(x=>x.id)).size,48);assert.equal(query('page=30').items.length,4);});
+test('filters and search',()=>{const rows=query('q=minimal&limit=100');assert.ok(rows.total>0);assert.ok(rows.items.every(t=>[t.title,t.description,t.group,t.id].join(' ').toLowerCase().includes('minimal')));assert.ok(query('group=Visual+styles').items.every(t=>t.group==='Visual styles'));});
+test('reject duplicate, unbounded and unsupported input',()=>{for(const q of ['limit=101','page=0','page=1&page=2','sort=bad','unknown=x','q='+ 'x'.repeat(101)])assert.throws(()=>query(q));});
+test('catalog snapshot matches frontend source',()=>{assert.deepEqual(catalog,JSON.parse(readFileSync(new URL('../../WEB/catalog.json',import.meta.url),'utf8')));});

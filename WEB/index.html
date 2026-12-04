@@ -98,26 +98,39 @@
     const resultCount = document.getElementById('resultCount');
     const modal = document.getElementById('previewModal');
     let activeFilter = 'All';
+    const PAGE_SIZE=24;
+    let visible=PAGE_SIZE, matches=[], scheduledFrame=0;
+    const byId=new Map(templates.map(t=>[t.id,t]));
+    const searchIndex=new Map(templates.map(t=>[t.id,`${t.title} ${t.group} ${t.description} ${t.id}`.toLowerCase()]));
+    const more=document.createElement('button');
+    more.type='button'; more.className='open-btn'; more.hidden=true;
+    more.style.cssText='display:block;margin:1.5rem auto;max-width:100%;padding:.75rem 1.5rem';
+    grid.after(more);
+    function scheduleRender(){visible=PAGE_SIZE;cancelAnimationFrame(scheduledFrame);scheduledFrame=requestAnimationFrame(()=>{scheduledFrame=0;render();});}
+    function updateMore(){const remaining=matches.length-visible;more.hidden=remaining<=0;more.style.display=remaining>0?'block':'none';more.textContent=remaining>0?`Show more designs (${remaining} remaining)`:'';}
 
     function escapeHtml(value){return String(value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
     function render(){
       const q = search.value.trim().toLowerCase();
-      let list = templates.filter(t => (activeFilter==='All' || t.group===activeFilter) && (!q || `${t.title} ${t.group} ${t.description} ${t.id}`.toLowerCase().includes(q)));
+      let list = templates.filter(t => (activeFilter==='All' || t.group===activeFilter) && (!q || searchIndex.get(t.id).includes(q)));
       if(sort.value==='az') list.sort((a,b)=>a.title.localeCompare(b.title));
       else if(sort.value==='za') list.sort((a,b)=>b.title.localeCompare(a.title));
       else list.sort((a,b)=>(Number(b.featured)-Number(a.featured)) || Number(a.number)-Number(b.number));
       resultCount.textContent=list.length;
       resultLabel.textContent = activeFilter==='All' ? (q ? `Search results for “${search.value.trim()}”` : 'Showing all designs') : `Showing ${activeFilter.toLowerCase()}`;
+      matches=list;updateMore();
       if(!list.length){grid.innerHTML='<div class="empty"><strong>No matching designs</strong>Try a different keyword or clear the current filter.</div>';return;}
-      grid.innerHTML=list.map(t=>`<article class="template-card">
+      grid.innerHTML=cardMarkup(list.slice(0,visible));
+    }
+    function cardMarkup(list){return list.map(t=>`<article class="template-card">
         <div class="preview"><img src="${t.preview}" alt="${escapeHtml(t.title)} screenshot" loading="lazy"/><span class="preview-number">${t.number} / ${templates.length}</span>${t.featured?'<span class="featured-tag">FEATURED</span>':''}</div>
         <div class="card-body"><div class="card-meta"><span class="tag">${escapeHtml(t.group)}</span><span class="group-tag">20 COLOR THEMES</span></div><h3>${escapeHtml(t.title)}</h3><p>${escapeHtml(t.description)}</p>
         <div class="card-actions"><button class="open-btn" data-preview="${escapeHtml(t.id)}">Quick view ↗</button><a href="${t.live}" target="_blank" rel="noopener">Live preview ↗</a></div></div>
-      </article>`).join('');
-      grid.querySelectorAll('[data-preview]').forEach(btn=>btn.addEventListener('click',()=>openPreview(btn.dataset.preview)));
-    }
+      </article>`).join('');}
+    more.addEventListener('click',()=>{if(scheduledFrame)return;const before=visible;visible=Math.min(visible+PAGE_SIZE,matches.length);grid.insertAdjacentHTML('beforeend',cardMarkup(matches.slice(before,visible)));updateMore();});
+    grid.addEventListener('click',e=>{const button=e.target.closest('[data-preview]');if(button&&grid.contains(button))openPreview(button.dataset.preview);});
     function openPreview(id){
-      const t=templates.find(x=>x.id===id); if(!t)return;
+      const t=byId.get(id); if(!t)return;
       document.getElementById('modalTitle').textContent=t.title;
       document.getElementById('modalDescription').textContent=`${t.group} · ${t.description} · 20 color themes available inside live preview`;
       const savedPalette = (() => { try { return localStorage.getItem('cagedragon-colorway') || 'imperial-gold'; } catch (error) { return 'imperial-gold'; } })();
@@ -128,8 +141,8 @@
       modal.classList.add('open');document.body.style.overflow='hidden';
     }
     function closePreview(){modal.classList.remove('open');document.body.style.overflow='';const frame=document.getElementById('modalFrame');if(frame)frame.src='about:blank';}
-    document.querySelectorAll('.filter').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('.filter').forEach(x=>x.classList.remove('active'));btn.classList.add('active');activeFilter=btn.dataset.filter;render();}));
-    search.addEventListener('input',render);sort.addEventListener('change',render);
+    document.querySelectorAll('.filter').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('.filter').forEach(x=>x.classList.remove('active'));btn.classList.add('active');activeFilter=btn.dataset.filter;scheduleRender();}));
+    search.addEventListener('input',scheduleRender);sort.addEventListener('change',scheduleRender);
     document.getElementById('closeModal').addEventListener('click',closePreview);
     modal.addEventListener('click',e=>{if(e.target===modal)closePreview();});
     document.addEventListener('keydown',e=>{if(e.key==='Escape')closePreview();});
